@@ -95,25 +95,6 @@ async function fetchLogoBase64(url) {
 }
 
 /**
- * Genera un QR PNG como data URL base64 usando la librería qrcode.
- * Retorna null si la librería no está disponible.
- */
-async function generateQRBase64(text) {
-  if (!QRCode || !text) return null;
-  try {
-    return await QRCode.toDataURL(text, {
-      width:                240,
-      margin:               1,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#000000', light: '#ffffff' },
-    });
-  } catch (err) {
-    log('warn', `generateQRBase64 falló: ${err.message}`);
-    return null;
-  }
-}
-
-/**
  * Genera el QR como SVG sin margen (la etiqueta ya deja blanco alrededor).
  * ticket.html lo ajusta a un número entero de puntos por cuadro.
  */
@@ -139,23 +120,18 @@ async function renderTicketBitmap(job, printer, serverUrl) {
   // Etiqueta chica: se dibuja directo a 8 px por mm, un pixel por punto de la
   // impresora, para que el texto y el QR no se deformen al escalar. El zoom
   // compensa el escalado de pantalla de Windows (125%, 150%...).
-  // Etiqueta grande: se dibuja a 96 DPI y se escala después, como siempre.
+  // Etiqueta grande: se dibuja a 96 DPI y se escala después; una ventana del
+  // tamaño en puntos (816×1216 para 102×152) no cabe en muchas pantallas.
   const nativo = wMm < 90;
   const sf     = nativo ? (screen.getPrimaryDisplay().scaleFactor || 1) : 1;
   const px96   = 96 / 25.4;
   const winW   = nativo ? Math.round(wDots / sf) : Math.round(wMm * px96);
   const winH   = nativo ? Math.round(hDots / sf) : Math.round(hMm * px96);
 
-  const now     = new Date();
-  const dateStr = now.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: '2-digit' });
-  const timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-
-  // Logo y QR: la etiqueta grande usa el QR como PNG, la chica como SVG
   const qrData = serverUrl ? `${serverUrl}/delivery-detail/${job.order_id}` : `Pedido #${job.order_id}`;
-  const [logoBase64, qrImageBase64, qrSvg] = await Promise.all([
+  const [logoBase64, qrSvg] = await Promise.all([
     fetchLogoBase64(job.logo_url || null),
-    nativo ? null : generateQRBase64(qrData),
-    nativo ? generateQRSvg(qrData) : null,
+    generateQRSvg(qrData),
   ]);
 
   // Logo y QR NO van en query params (pueden ser 10-100KB base64 → URL demasiado larga).
@@ -166,10 +142,6 @@ async function renderTicketBitmap(job, printer, serverUrl) {
     clientBusiness:  job.client_business || '',
     productName:     job.product_name    || '',
     weight:          parseFloat(job.weight).toFixed(2),
-    date:            dateStr,
-    time:            timeStr,
-    deliveryAddress: job.delivery_address || '',
-    businessName:    'Super Pescadería Del Río',
     w:               String(wMm),
     h:               String(hMm),
   };
@@ -200,17 +172,7 @@ async function renderTicketBitmap(job, printer, serverUrl) {
           await win.webContents.executeJavaScript(`
             (function() {
               var img = document.getElementById('logoImg');
-              var ph  = document.getElementById('logoPlaceholder');
               if (img) { img.src = ${JSON.stringify(logoBase64)}; img.style.display = ''; }
-              if (ph)  { ph.style.display = 'none'; }
-            })();
-          `);
-        }
-        if (qrImageBase64) {
-          await win.webContents.executeJavaScript(`
-            (function() {
-              var img = document.getElementById('qrImg');
-              if (img) { img.src = ${JSON.stringify(qrImageBase64)}; img.style.display = ''; }
             })();
           `);
         }

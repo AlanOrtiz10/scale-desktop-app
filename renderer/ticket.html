@@ -13,7 +13,7 @@
       background: #fff;
     }
 
-    /* ── Layout ETIQUETA: rollos de menos de 90 mm de ancho ──
+    /* ── Etiqueta de pesaje (todas las medidas) ──
        Las medidas se calculan en JS (renderEtiqueta) en función del ancho y
        alto de la etiqueta; aquí solo va lo que no depende del tamaño. */
     body.etiqueta {
@@ -58,136 +58,6 @@
     body.etiqueta .e-heavy { font-weight: 900; letter-spacing: -0.02em; }
     body.etiqueta .e-bold { font-weight: 700; }
     body.etiqueta .e-unit { font-size: 0.46em; font-weight: 700; letter-spacing: 0; margin-left: 0.12em; }
-
-    /* ── Layout GRANDE: 102×152mm estilo Mercado Libre ── */
-    /* Las unidades "mm" en CSS mapean 1:1 al papel impreso (203 DPI).       */
-    body.large {
-      display: flex;
-      flex-direction: column;
-      padding: 3mm;
-      background: #fff;
-    }
-    /* Cada sección tiene padding propio para separarse del divisor */
-    body.large .l-section {
-      padding: 3mm 0;
-    }
-    body.large .l-divider {
-      border: none;
-      border-top: 0.4mm solid #000;
-      flex-shrink: 0;
-    }
-    /* Header: logo + nombre negocio */
-    body.large .l-header {
-      display: flex;
-      align-items: center;
-      gap: 3mm;
-      padding: 1mm 0 2mm;
-    }
-    body.large .l-logo {
-      width: 20mm;
-      height: 13mm;
-      object-fit: contain;
-      flex-shrink: 0;
-    }
-    body.large .l-logo-placeholder {
-      width: 20mm;
-      height: 13mm;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 0.3mm solid #bbb;
-      border-radius: 1.5mm;
-      font-size: 2.5mm;
-      color: #444;
-      flex-shrink: 0;
-    }
-    body.large .l-business {
-      font-size: 5.5mm;
-      font-weight: 900;
-      line-height: 1.2;
-      flex: 1;
-    }
-    /* Cliente */
-    body.large .l-client {
-      font-size: 6mm;
-      font-weight: 900;
-      text-align: center;
-      line-height: 1.3;
-      word-break: break-word;
-    }
-    /* Producto */
-    body.large .l-product {
-      font-size: 5.5mm;
-      font-weight: bold;
-      text-align: center;
-      line-height: 1.3;
-      word-break: break-word;
-    }
-    /* Peso */
-    body.large .l-peso-label {
-      font-size: 2.8mm;
-      font-weight: bold;
-      text-align: center;
-      letter-spacing: 0.4mm;
-      color: #555;
-      margin-bottom: 0.5mm;
-      text-transform: uppercase;
-    }
-    body.large .l-peso-block {
-      text-align: center;
-      line-height: 1;
-    }
-    body.large .l-peso-num {
-      font-size: 18mm;
-      font-weight: 900;
-      letter-spacing: -0.5mm;
-    }
-    body.large .l-peso-unit {
-      font-size: 9mm;
-      font-weight: 900;
-    }
-    /* QR */
-    body.large .l-qr-wrap {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 1mm 0;
-    }
-    body.large .l-qr {
-      width: 30mm;
-      height: 30mm;
-      display: block;
-    }
-    /* Pedido — label izquierda, número derecha, ambos grandes */
-    body.large .l-pedido-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 6mm;
-      font-weight: 900;
-      line-height: 1.3;
-    }
-    body.large .l-pedido-row .l-label { font-weight: normal; color: #555; }
-    body.large .l-pedido-row .l-pedido-num { font-size: 10mm; font-weight: 900; line-height: 1; }
-    /* Pesado — label izquierda, fecha derecha */
-    body.large .l-pesado-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 4.5mm;
-      font-weight: bold;
-      color: #444;
-      margin-top: 1.5mm;
-    }
-    body.large .l-pesado-row .l-label { font-weight: normal; color: #444; }
-    /* Dirección */
-    body.large .l-address-row {
-      font-size: 3.5mm;
-      font-weight: bold;
-      line-height: 1.4;
-      word-break: break-word;
-    }
-    body.large .l-address-row .l-label { font-weight: normal; color: #555; }
   </style>
 </head>
 <body>
@@ -201,79 +71,12 @@
     const clientBusiness   = p.get('clientBusiness') || '';
     const productName      = p.get('productName') || '';
     const weight           = p.get('weight') || '0.000';
-    const date             = p.get('date') || '';
-    const time             = p.get('time') || '';
-    const deliveryAddress  = p.get('deliveryAddress') || '';
-    const logoBase64       = p.get('logoBase64') || '';
-    const businessName     = p.get('businessName') || 'Super Pescadería Del Río';
-    const qrData           = p.get('qrData') || '';
 
     const body = document.body;
-    body.style.width  = wMm + 'mm';
-    body.style.height = hMm + 'mm';
-
-    const isLarge   = wMm >= 90;   // 102mm o más → layout Mercado Libre
-
-    if (isLarge) {
-      body.className = 'large';
-
-      const displayName = clientBusiness || clientName;
-
-      const addressHtml = deliveryAddress
-        ? `<hr class="l-divider">
-           <div class="l-section l-address-row"><span class="l-label">Entrega: </span><span class="l-value">${deliveryAddress}</span></div>`
-        : '';
-
-      // Logo y QR se inyectan desde printer-service via executeJavaScript después de cargar
-      body.innerHTML = `
-        <!-- Header: logo + nombre negocio -->
-        <div class="l-header">
-          <img id="logoImg" class="l-logo" style="display:none" alt="Logo">
-          <div id="logoPlaceholder" class="l-logo-placeholder">SPR</div>
-          <div class="l-business">${businessName}</div>
-        </div>
-        <hr class="l-divider">
-
-        <!-- Cliente -->
-        <div class="l-section l-client">${displayName}</div>
-        <hr class="l-divider">
-
-        <!-- Producto -->
-        <div class="l-section l-product">${productName}</div>
-
-        <!-- Peso -->
-        <div class="l-peso-label">Peso Neto</div>
-        <div class="l-section l-peso-block">
-          <span class="l-peso-num">${weight}</span><span class="l-peso-unit"> kg</span>
-        </div>
-        <hr class="l-divider">
-
-        <!-- QR — src inyectado desde printer-service -->
-        <div class="l-section l-qr-wrap">
-          <img id="qrImg" class="l-qr" style="display:none" alt="QR">
-        </div>
-        <hr class="l-divider">
-
-        <!-- Pedido + Pesado -->
-        <div class="l-section">
-          <div class="l-pedido-row">
-            <span class="l-label">Pedido</span>
-            <span class="l-pedido-num">#${orderId}</span>
-          </div>
-          <div class="l-pesado-row">
-            <span class="l-label">Pesado</span>
-            <span>${date} ${time}</span>
-          </div>
-        </div>
-        ${addressHtml}
-      `;
-
-    } else {
-      renderEtiqueta();
-    }
+    renderEtiqueta();
 
     /**
-     * Etiqueta para rollos chicos (50×25, 40×30, 60×40...): franja con logo,
+     * Etiqueta de pesaje a cualquier medida (50×25, 40×30, 102×152...): franja con logo,
      * cliente y pedido en negro; abajo QR, producto y peso. Si la etiqueta es
      * vertical, el QR baja y se centra. Todo se mide en mm y se dibuja a la
      * resolución que indique `dpmm` (puntos por mm de la impresora).

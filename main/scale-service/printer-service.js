@@ -3,7 +3,7 @@ const fs   = require('fs');
 const path = require('path');
 const http  = require('http');
 const https = require('https');
-const { BrowserWindow } = require('electron');
+const { BrowserWindow, screen } = require('electron');
 const { log } = require('./logger');
 
 // QR code library (instalada vía npm)
@@ -113,6 +113,20 @@ async function generateQRBase64(text) {
   }
 }
 
+/**
+ * Genera el QR como SVG sin margen (la etiqueta ya deja blanco alrededor).
+ * ticket.html lo ajusta a un número entero de puntos por cuadro.
+ */
+async function generateQRSvg(text) {
+  if (!QRCode || !text) return null;
+  try {
+    return await QRCode.toString(text, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+  } catch (err) {
+    log('warn', `generateQRSvg falló: ${err.message}`);
+    return null;
+  }
+}
+
 // ── Render ticket.html → 1-bit bitmap via Electron offscreen ─────────────────
 async function renderTicketBitmap(job, printer, serverUrl) {
   const wMm = printer.labelWidthMm  || 50;
@@ -122,25 +136,27 @@ async function renderTicketBitmap(job, printer, serverUrl) {
   const wDots = Math.round(wMm * 8);
   const hDots = Math.round(hMm * 8);
 
-  // Browser: 96 DPI → 1 mm = 3.7795 px
-  const px96 = 96 / 25.4;
-  const winW  = Math.round(wMm * px96);
-  const winH  = Math.round(hMm * px96);
+  // Etiqueta chica: se dibuja directo a 8 px por mm, un pixel por punto de la
+  // impresora, para que el texto y el QR no se deformen al escalar. El zoom
+  // compensa el escalado de pantalla de Windows (125%, 150%...).
+  // Etiqueta grande: se dibuja a 96 DPI y se escala después, como siempre.
+  const nativo = wMm < 90;
+  const sf     = nativo ? (screen.getPrimaryDisplay().scaleFactor || 1) : 1;
+  const px96   = 96 / 25.4;
+  const winW   = nativo ? Math.round(wDots / sf) : Math.round(wMm * px96);
+  const winH   = nativo ? Math.round(hDots / sf) : Math.round(hMm * px96);
 
   const now     = new Date();
   const dateStr = now.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: '2-digit' });
   const timeStr = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 
-  // Para etiquetas grandes (≥90mm) obtener logo y QR como base64
-  let logoBase64     = null;
-  let qrImageBase64  = null;
-  if (wMm >= 90) {
-    const qrData = serverUrl ? `${serverUrl}/delivery-detail/${job.order_id}` : `Pedido #${job.order_id}`;
-    [logoBase64, qrImageBase64] = await Promise.all([
-      fetchLogoBase64(job.logo_url || null),
-      generateQRBase64(qrData),
-    ]);
-  }
+  // Logo y QR: la etiqueta grande usa el QR como PNG, la chica como SVG
+  const qrData = serverUrl ? `${serverUrl}/delivery-detail/${job.order_id}` : `Pedido #${job.order_id}`;
+  const [logoBase64, qrImageBase64, qrSvg] = await Promise.all([
+    fetchLogoBase64(job.logo_url || null),
+    nativo ? null : generateQRBase64(qrData),
+    nativo ? generateQRSvg(qrData) : null,
+  ]);
 
   // Logo y QR NO van en query params (pueden ser 10-100KB base64 → URL demasiado larga).
   // Se inyectan via executeJavaScript después de que la página cargue.
@@ -157,6 +173,7 @@ async function renderTicketBitmap(job, printer, serverUrl) {
     w:               String(wMm),
     h:               String(hMm),
   };
+  if (nativo) query.dpmm = '8';
 
   return new Promise((resolve, reject) => {
     const win = new BrowserWindow({
@@ -169,6 +186,7 @@ async function renderTicketBitmap(job, printer, serverUrl) {
       webPreferences: {
         nodeIntegration:  false,
         contextIsolation: true,
+        zoomFactor:       1 / sf,
       },
     });
 
@@ -195,6 +213,10 @@ async function renderTicketBitmap(job, printer, serverUrl) {
               if (img) { img.src = ${JSON.stringify(qrImageBase64)}; img.style.display = ''; }
             })();
           `);
+        }
+
+        if (qrSvg) {
+          await win.webContents.executeJavaScript(`window.setQr(${JSON.stringify(qrSvg)});`);
         }
 
         // Pausa para que terminen de renderizarse imágenes/estilos
@@ -243,7 +265,7 @@ async function renderTicketBitmap(job, printer, serverUrl) {
   });
 }
 
-// ── TSPL: etiqueta pequeña/mediana (texto nativo + QR) ───────────────────────
+// ── TSPL: texto nativo + QR (respaldo si falla el render HTML) ───────────────
 function buildTicketTSPL(job, printer, serverUrl) {
   const wMm  = printer.labelWidthMm  || 50;
   const hMm  = printer.labelHeightMm || 25;
@@ -331,13 +353,13 @@ function buildTicketTSPL(job, printer, serverUrl) {
   return Buffer.from(lines.join(''), 'latin1');
 }
 
-// ── TSPL: etiqueta grande (≥90mm) — bitmap completo desde HTML ───────────────
+// ── TSPL: bitmap completo desde HTML (todos los tamaños) ─────────────────────
 /**
- * Para etiquetas 102×152mm+: renderiza ticket.html como bitmap y lo
- * envía como comando TSPL BITMAP. Permite logo, fuentes TrueType y QR
- * renderizados en HTML, sin limitaciones del modo texto TSPL.
+ * Renderiza ticket.html como bitmap y lo envía como comando TSPL BITMAP.
+ * Permite logo, fuentes TrueType y QR renderizados en HTML, sin las
+ * limitaciones del modo texto TSPL.
  */
-async function buildLargeLabelTSPL(job, printer, serverUrl) {
+async function buildBitmapLabelTSPL(job, printer, serverUrl) {
   const { data, bytesPerRow, height, wMm, hMm } = await renderTicketBitmap(job, printer, serverUrl);
 
   // Convención TSPL BITMAP para esta impresora: 0=punto impreso (negro), 1=sin punto (blanco).
@@ -473,15 +495,17 @@ class PrinterService {
 
   async printTicket(job, printer) {
     const protocol = printer.protocol || 'tspl';
-    const wMm      = printer.labelWidthMm || 50;
     let cmd;
 
-    if (protocol === 'tspl' && wMm >= 90) {
-      // Etiqueta grande (ej. 102×152mm): renderizar HTML → bitmap → TSPL BITMAP
-      cmd = await buildLargeLabelTSPL(job, printer, this.config.serverUrl || '');
-    } else if (protocol === 'tspl') {
-      // Etiqueta pequeña/mediana: TSPL texto nativo (rápido, sin dependencias de imagen)
-      cmd = buildTicketTSPL(job, printer, this.config.serverUrl || '');
+    if (protocol === 'tspl') {
+      // Cualquier tamaño: renderizar HTML → bitmap → TSPL BITMAP.
+      // Si el render falla, se imprime con la letra de la impresora para no perder la etiqueta.
+      try {
+        cmd = await buildBitmapLabelTSPL(job, printer, this.config.serverUrl || '');
+      } catch (err) {
+        log('warn', `Render de etiqueta falló, se imprime en modo texto: ${err.message}`);
+        cmd = buildTicketTSPL(job, printer, this.config.serverUrl || '');
+      }
     } else {
       // ESC/POS: renderizar ticket.html a bitmap raster
       const { data, bytesPerRow, height } = await renderTicketBitmap(job, printer, this.config.serverUrl || '');

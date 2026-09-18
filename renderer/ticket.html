@@ -13,40 +13,51 @@
       background: #fff;
     }
 
-    /* ── Layout COMPACTO: etiquetas pequeñas (alto ≤ 40mm) ── */
-    body.compact {
+    /* ── Layout ETIQUETA: rollos de menos de 90 mm de ancho ──
+       Las medidas se calculan en JS (renderEtiqueta) en función del ancho y
+       alto de la etiqueta; aquí solo va lo que no depende del tamaño. */
+    body.etiqueta {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      background: #fff;
+      overflow: hidden;
+    }
+    body.etiqueta.vertical { grid-template-rows: auto auto 1fr; }
+    body.etiqueta .e-band {
       display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 1.5mm 2mm;
-      gap: 0;
-      font-family: 'Courier New', Courier, monospace;
+      align-items: center;
+      min-width: 0;
+      border-bottom-style: solid;
+      border-bottom-color: #000;
     }
-    body.compact .c-title   { font-size: 6px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.3px; text-align: center; }
-    body.compact .c-folio   { font-size: 7px; font-weight: bold; text-align: center; }
-    body.compact .c-divider { border-top: 0.5px solid #000; margin: 1.2mm 0; }
-    body.compact .c-product { font-size: 7px; font-weight: bold; text-align: center; white-space: normal; word-break: break-word; line-height: 1.2; }
-    body.compact .c-weight  { font-size: 16px; font-weight: bold; text-align: center; line-height: 1; }
-    body.compact .c-unit    { font-size: 8px; font-weight: bold; }
-    body.compact .c-meta    { font-size: 5.5px; text-align: center; color: #333; margin-top: 1mm; }
-
-    /* ── Layout NORMAL: recibos medianos (40mm < alto ≤ 90mm de ancho) ── */
-    body.normal {
-      padding: 3mm 3mm;
-      font-family: 'Courier New', Courier, monospace;
+    body.etiqueta .e-logo { display: block; width: auto; flex-shrink: 0; }
+    body.etiqueta .e-client { flex: 1; min-width: 0; }
+    body.etiqueta .e-pedido {
+      align-self: stretch;
+      display: flex;
+      align-items: center;
+      background: #000;
+      color: #fff;
+      flex-shrink: 0;
     }
-    body.normal .n-header       { text-align: center; margin-bottom: 2mm; }
-    body.normal .n-header-title { font-size: 10px; font-weight: bold; letter-spacing: 0.5px; }
-    body.normal .n-header-sub   { font-size: 8px; margin-top: 0.5mm; }
-    body.normal .n-divider      { border: none; border-top: 1px dashed #000; margin: 1.5mm 0; }
-    body.normal .n-row          { display: flex; justify-content: space-between; margin: 1mm 0; font-size: 8px; gap: 3px; }
-    body.normal .n-label        { white-space: nowrap; flex-shrink: 0; }
-    body.normal .n-value        { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    body.normal .n-product      { font-size: 9px; font-weight: bold; text-align: center; margin: 1.5mm 0 1mm; white-space: normal; word-break: break-word; }
-    body.normal .n-weight-block { text-align: center; margin: 1.5mm 0; }
-    body.normal .n-weight-big   { font-weight: bold; letter-spacing: 1px; line-height: 1; }
-    body.normal .n-weight-unit  { font-weight: bold; }
-    body.normal .n-footer       { text-align: center; font-size: 7px; margin-top: 2mm; }
+    body.etiqueta .e-body { display: grid; grid-template-columns: auto 1fr; min-height: 0; }
+    body.etiqueta .e-info { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+    body.etiqueta.vertical .e-info { justify-content: flex-start; }
+    body.etiqueta .e-qrzone { display: flex; justify-content: center; align-items: center; min-height: 0; }
+    body.etiqueta .e-qr { flex-shrink: 0; }
+    body.etiqueta .e-qr svg { display: block; width: 100%; height: 100%; }
+    body.etiqueta .e-txt { line-height: 1.08; }
+    body.etiqueta .e-one { white-space: nowrap; overflow: hidden; }
+    body.etiqueta .e-two {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    body.etiqueta .e-heavy { font-weight: 900; letter-spacing: -0.02em; }
+    body.etiqueta .e-bold { font-weight: 700; }
+    body.etiqueta .e-unit { font-size: 0.46em; font-weight: 700; letter-spacing: 0; margin-left: 0.12em; }
 
     /* ── Layout GRANDE: 102×152mm estilo Mercado Libre ── */
     /* Las unidades "mm" en CSS mapean 1:1 al papel impreso (203 DPI).       */
@@ -201,7 +212,6 @@
     body.style.width  = wMm + 'mm';
     body.style.height = hMm + 'mm';
 
-    const isCompact = hMm <= 40;
     const isLarge   = wMm >= 90;   // 102mm o más → layout Mercado Libre
 
     if (isLarge) {
@@ -258,59 +268,94 @@
         ${addressHtml}
       `;
 
-    } else if (isCompact) {
-      body.className = 'compact';
-      const orderId3 = '#PDR-' + orderId.padStart(3, '0');
-      body.innerHTML = `
-        <div class="c-title">Super Pescadería Del Río</div>
-        <div class="c-folio">${orderId3} &nbsp;·&nbsp; ${clientName}</div>
-        <div class="c-divider"></div>
-        <div class="c-product">${productName}</div>
-        <div style="text-align:center;line-height:1;margin:1mm 0;">
-          <span class="c-weight">${weight}</span><span class="c-unit"> kg</span>
-        </div>
-        <div class="c-meta">${date} ${time}</div>
-      `;
     } else {
-      const baseFontPx  = Math.min(11, Math.max(7, Math.round(wMm * 0.13)));
-      const weightPx    = Math.min(32, Math.max(16, Math.round(wMm * 0.38)));
-      const weightUnitPx = Math.round(weightPx * 0.5);
-      const orderId3    = '#PDR-' + orderId.padStart(3, '0');
-
-      body.className = 'normal';
-      body.style.fontSize = baseFontPx + 'px';
-      body.innerHTML = `
-        <div class="n-header">
-          <div class="n-header-title">SUPER PESCADERÍA DEL RÍO</div>
-          <div class="n-header-sub">Ticket de pesaje</div>
-        </div>
-        <hr class="n-divider">
-        <div class="n-row">
-          <span class="n-label">Pedido:</span>
-          <span class="n-value">${orderId3}</span>
-        </div>
-        <div class="n-row">
-          <span class="n-label">Cliente:</span>
-          <span class="n-value">${clientName}</span>
-        </div>
-        <hr class="n-divider">
-        <div class="n-product">${productName}</div>
-        <div class="n-weight-block">
-          <span class="n-weight-big" style="font-size:${weightPx}px;">${weight}</span>
-          <span class="n-weight-unit" style="font-size:${weightUnitPx}px;"> kg</span>
-        </div>
-        <hr class="n-divider">
-        <div class="n-row">
-          <span class="n-label">Fecha:</span>
-          <span class="n-value">${date}</span>
-        </div>
-        <div class="n-row">
-          <span class="n-label">Hora:</span>
-          <span class="n-value">${time}</span>
-        </div>
-        <div class="n-footer">— SuperPescaderiaDelRio —</div>
-      `;
+      renderEtiqueta();
     }
+
+    /**
+     * Etiqueta para rollos chicos (50×25, 40×30, 60×40...): franja con logo,
+     * cliente y pedido en negro; abajo QR, producto y peso. Si la etiqueta es
+     * vertical, el QR baja y se centra. Todo se mide en mm y se dibuja a la
+     * resolución que indique `dpmm` (puntos por mm de la impresora).
+     */
+    function renderEtiqueta() {
+      const U  = parseFloat(p.get('dpmm') || '') || 96 / 25.4;   // px por mm
+      const px = (mm) => (Math.round(mm * U * 10) / 10) + 'px';
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const minTxt = (mm) => Math.max(2, mm);   // menos de 2 mm no se lee en térmica
+
+      const W = wMm, H = hMm;
+      const pad = Math.max(1.2, Math.min(W, H) * 0.06);
+      const gap = Math.max(1, Math.min(W, H) * 0.05);
+      const iw = W - pad * 2, ih = H - pad * 2;
+      const vertical = H > W * 1.1;
+
+      let m;
+      if (vertical) {
+        const band = Math.min(iw * 0.13, ih * 0.09);
+        const product = minTxt(Math.min(iw * 0.075, ih * 0.05));
+        const peso = Math.max(3, Math.min(iw * 0.2, ih * 0.14));
+        const usado = band + gap * 3 + product * 1.08 * 2 + peso * 1.08;
+        m = {
+          band, product, peso,
+          client: minTxt(Math.min(band * 0.5, iw * 0.055)),
+          pedido: minTxt(band * 0.62),
+          qr: Math.max(10, Math.min(iw * 0.8, ih - usado)),
+        };
+      } else {
+        const band = Math.min(ih * 0.26, iw * 0.14);
+        const qr = Math.min(ih - band - gap * 2, iw * 0.4);
+        const rw = iw - qr - gap;
+        m = {
+          band, qr,
+          client: minTxt(Math.min(band * 0.62, iw * 0.07)),
+          pedido: minTxt(band * 0.78),
+          product: minTxt(Math.min(ih * 0.11, rw * 0.085)),
+          peso: Math.max(3, Math.min(ih * 0.3, rw * 0.21)),
+        };
+      }
+
+      body.className = 'etiqueta' + (vertical ? ' vertical' : '');
+      body.style.width   = px(W);
+      body.style.height  = px(H);
+      body.style.padding = px(pad);
+      body.style.rowGap  = px(gap);
+
+      const displayName = clientBusiness || clientName;
+      const band = `
+        <div class="e-band" style="gap:${px(gap)};padding-bottom:${px(gap)};border-bottom-width:${px(0.25)}">
+          <img id="logoImg" class="e-logo" style="display:none;height:${px(m.band)}" alt="">
+          <div class="e-client e-txt e-one e-heavy" style="font-size:${px(m.client)}">${esc(displayName)}</div>
+          <div class="e-pedido e-txt e-heavy" style="font-size:${px(m.pedido)};padding:0 ${px(1)};border-radius:${px(0.8)}">#${esc(orderId)}</div>
+        </div>`;
+      const qr = `<div id="qrSvg" class="e-qr" data-size="${m.qr * U}" style="width:${px(m.qr)};height:${px(m.qr)}"></div>`;
+      const info = `
+        <div class="e-info" style="${vertical ? `gap:${px(gap)}` : ''}">
+          <div class="e-txt e-two e-bold" style="font-size:${px(m.product)}">${esc(productName)}</div>
+          <div class="e-txt e-one e-heavy" style="font-size:${px(m.peso)}">${esc(weight)}<span class="e-unit">kg</span></div>
+        </div>`;
+
+      body.innerHTML = vertical
+        ? `${band}${info}<div class="e-qrzone">${qr}</div>`
+        : `${band}<div class="e-body" style="column-gap:${px(gap)}">${qr}${info}</div>`;
+    }
+
+    /**
+     * printer-service inyecta el QR como SVG. Se ajusta a un número entero de
+     * puntos por cuadro para que la impresora no deforme los cuadros.
+     */
+    window.setQr = function (svg) {
+      const el = document.getElementById('qrSvg');
+      if (!el || !svg) return;
+      el.innerHTML = svg;
+      const vb = el.querySelector('svg')?.viewBox?.baseVal;
+      const cuadros = vb && vb.width ? vb.width : 0;
+      if (!cuadros) return;
+      const disponible = parseFloat(el.dataset.size) || el.clientWidth;
+      const lado = Math.max(1, Math.floor(disponible / cuadros)) * cuadros;
+      el.style.width  = lado + 'px';
+      el.style.height = lado + 'px';
+    };
   </script>
 </body>
 </html>

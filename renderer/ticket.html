@@ -39,7 +39,9 @@
       min-width: 0;
       line-height: 1.05;
       white-space: normal;
-      overflow-wrap: anywhere;
+      /* Las palabras no se parten: si una no cabe, se achica la letra.
+         Sólo con la letra mínima se permite partirla (ver ajustarEtiqueta). */
+      overflow-wrap: normal;
     }
     body.etiqueta .e-pedido {
       align-self: stretch;
@@ -154,7 +156,7 @@
         ? `${band}${info}<div class="e-qrzone">${qr}</div>`
         : `${band}<div class="e-body" style="column-gap:${px(gap)}">${qr}${info}</div>`;
 
-      medidas = { U, pad, m: { ...m } };
+      medidas = { U, pad, ih, m: { ...m } };
 
       // El logo se inyecta después de cargar (printer-service): al llegar
       // cambia el ancho libre para el nombre, así que se vuelve a ajustar.
@@ -165,8 +167,9 @@
     /**
      * Garantiza que el nombre completo del cliente se vea y que nada se salga
      * de la etiqueta:
-     *  1. El nombre prueba 1, 2 y 3 renglones con letra de buen tamaño; si no
-     *     alcanza, achica hasta el mínimo legible (2 mm) y usa los renglones
+     *  1. El nombre usa la letra más grande con la que cabe completo en la
+     *     franja, que puede crecer hasta un tercio del alto de la etiqueta. Si
+     *     ni así cabe, va con la letra mínima legible (2 mm) en los renglones
      *     que hagan falta. Nunca se corta.
      *  2. Si con eso la franja creció y el QR, el producto o el peso ya no
      *     caben, se achican esos (en pasos de 5%) hasta que todo quepa.
@@ -178,24 +181,32 @@
       const MIN = 2;   // mm: menos no se lee en térmica
 
       const cliente = body.querySelector('.e-client');
-      const cabe = (lineas, mm) => {
+      // Alto que puede ocupar el nombre: lo que mide la franja o, si hace
+      // falta, hasta un tercio del alto útil de la etiqueta.
+      const altoUtil = medidas.ih;
+      const maxAlto  = Math.max(m.band, altoUtil * 0.34) * U;
+      const cabe = (mm) => {
         cliente.style.fontSize = px(mm);
-        const alto = mm * U * 1.05 * lineas;
-        return cliente.scrollHeight <= alto + 1 && cliente.scrollWidth <= cliente.clientWidth + 1;
+        return cliente.scrollHeight <= maxAlto + 1 && cliente.scrollWidth <= cliente.clientWidth + 1;
       };
 
-      // Primero más renglones con letra de buen tamaño (hasta 60% de la
-      // original); sólo si no alcanza, se baja hasta el mínimo legible.
-      const buena = Math.max(MIN, m.client * 0.6);
-      const intentos = [[1, buena], [2, buena], [3, buena], [2, MIN], [3, MIN]];
+      // Un nombre corto se queda en un renglón si cabe con al menos 75% de
+      // la letra; si no, la letra más grande con la que cabe completo.
+      cliente.style.overflowWrap = '';   // se vuelve a medir sin partir palabras
+      const unRenglon = (mm) => cabe(mm) && cliente.scrollHeight <= mm * U * 1.05 * 1.5;
       let puesto = false;
-      for (const [lineas, piso] of intentos) {
-        for (let mm = m.client; mm >= piso - 0.001 && !puesto; mm -= 0.1) {
-          puesto = cabe(lineas, mm);
-        }
-        if (puesto) break;
+      for (let mm = m.client; mm >= Math.max(MIN, m.client * 0.75) - 0.001 && !puesto; mm -= 0.1) {
+        puesto = unRenglon(mm);
       }
-      if (!puesto) cliente.style.fontSize = px(MIN);   // los renglones que hagan falta, letra mínima
+      for (let mm = m.client; mm >= MIN - 0.001 && !puesto; mm -= 0.1) {
+        puesto = cabe(mm);
+      }
+      if (!puesto) {
+        // Ni con la letra mínima: los renglones que hagan falta y, si una
+        // palabra sola no cabe a lo ancho, se parte antes que cortarla.
+        cliente.style.fontSize = px(MIN);
+        cliente.style.overflowWrap = 'anywhere';
+      }
 
       // 2. Que el resto quepa en lo que dejó la franja.
       const qrEl   = document.getElementById('qrSvg');

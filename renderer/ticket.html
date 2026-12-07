@@ -31,7 +31,18 @@
       border-bottom-color: #000;
     }
     body.etiqueta .e-logo { display: block; width: auto; flex-shrink: 0; }
-    body.etiqueta .e-client { flex: 1; min-width: 0; }
+    /* El nombre del cliente NUNCA se corta: puede bajar de renglón y, si no
+       cabe, se achica (ajustarEtiqueta). Antes iba en una sola línea con
+       overflow hidden y "PESCADERIA EL ..." salía como "PESCADERIA". */
+    body.etiqueta .e-client {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.05;
+      white-space: normal;
+      /* Las palabras no se parten: si una no cabe, se achica la letra.
+         Sólo con la letra mínima se permite partirla (ver ajustarEtiqueta). */
+      overflow-wrap: normal;
+    }
     body.etiqueta .e-pedido {
       align-self: stretch;
       display: flex;
@@ -73,6 +84,9 @@
     const weight           = p.get('weight') || '0.000';
 
     const body = document.body;
+    // Antes de renderEtiqueta(): la usan ajustarEtiqueta y setQr.
+    let medidas  = null;
+    let ultimoQr = '';
     renderEtiqueta();
 
     /**
@@ -128,7 +142,7 @@
       const band = `
         <div class="e-band" style="gap:${px(gap)};padding-bottom:${px(gap)};border-bottom-width:${px(0.25)}">
           <img id="logoImg" class="e-logo" style="display:none;height:${px(m.band)}" alt="">
-          <div class="e-client e-txt e-one e-heavy" style="font-size:${px(m.client)}">${esc(displayName)}</div>
+          <div class="e-client e-heavy" style="font-size:${px(m.client)}">${esc(displayName)}</div>
           <div class="e-pedido e-txt e-heavy" style="font-size:${px(m.pedido)};padding:0 ${px(1)};border-radius:${px(0.8)}">#${esc(orderId)}</div>
         </div>`;
       const qr = `<div id="qrSvg" class="e-qr" data-size="${m.qr * U}" style="width:${px(m.qr)};height:${px(m.qr)}"></div>`;
@@ -141,6 +155,77 @@
       body.innerHTML = vertical
         ? `${band}${info}<div class="e-qrzone">${qr}</div>`
         : `${band}<div class="e-body" style="column-gap:${px(gap)}">${qr}${info}</div>`;
+
+      medidas = { U, pad, ih, m: { ...m } };
+
+      // El logo se inyecta después de cargar (printer-service): al llegar
+      // cambia el ancho libre para el nombre, así que se vuelve a ajustar.
+      document.getElementById('logoImg').addEventListener('load', ajustarEtiqueta);
+      ajustarEtiqueta();
+    }
+
+    /**
+     * Garantiza que el nombre completo del cliente se vea y que nada se salga
+     * de la etiqueta:
+     *  1. El nombre usa la letra más grande con la que cabe completo en la
+     *     franja, que puede crecer hasta un tercio del alto de la etiqueta. Si
+     *     ni así cabe, va con la letra mínima legible (2 mm) en los renglones
+     *     que hagan falta. Nunca se corta.
+     *  2. Si con eso la franja creció y el QR, el producto o el peso ya no
+     *     caben, se achican esos (en pasos de 5%) hasta que todo quepa.
+     */
+    function ajustarEtiqueta() {
+      if (!medidas) return;
+      const { U, pad, m } = medidas;
+      const px = (mm) => (Math.round(mm * U * 10) / 10) + 'px';
+      const MIN = 2;   // mm: menos no se lee en térmica
+
+      const cliente = body.querySelector('.e-client');
+      // Alto que puede ocupar el nombre: lo que mide la franja o, si hace
+      // falta, hasta un tercio del alto útil de la etiqueta.
+      const altoUtil = medidas.ih;
+      const maxAlto  = Math.max(m.band, altoUtil * 0.34) * U;
+      const cabe = (mm) => {
+        cliente.style.fontSize = px(mm);
+        return cliente.scrollHeight <= maxAlto + 1 && cliente.scrollWidth <= cliente.clientWidth + 1;
+      };
+
+      // Un nombre corto se queda en un renglón si cabe con al menos 75% de
+      // la letra; si no, la letra más grande con la que cabe completo.
+      cliente.style.overflowWrap = '';   // se vuelve a medir sin partir palabras
+      const unRenglon = (mm) => cabe(mm) && cliente.scrollHeight <= mm * U * 1.05 * 1.5;
+      let puesto = false;
+      for (let mm = m.client; mm >= Math.max(MIN, m.client * 0.75) - 0.001 && !puesto; mm -= 0.1) {
+        puesto = unRenglon(mm);
+      }
+      for (let mm = m.client; mm >= MIN - 0.001 && !puesto; mm -= 0.1) {
+        puesto = cabe(mm);
+      }
+      if (!puesto) {
+        // Ni con la letra mínima: los renglones que hagan falta y, si una
+        // palabra sola no cabe a lo ancho, se parte antes que cortarla.
+        cliente.style.fontSize = px(MIN);
+        cliente.style.overflowWrap = 'anywhere';
+      }
+
+      // 2. Que el resto quepa en lo que dejó la franja.
+      const qrEl   = document.getElementById('qrSvg');
+      const prodEl = body.querySelector('.e-info > :first-child');
+      const pesoEl = body.querySelector('.e-info > :last-child');
+      const piso   = () => body.getBoundingClientRect().bottom - pad * U;
+      const sobra  = () => [qrEl, prodEl, pesoEl].some((el) => el && el.getBoundingClientRect().bottom > piso() + 0.5);
+
+      let qr = m.qr, prod = m.product, peso = m.peso;
+      for (let i = 0; i < 40 && sobra(); i++) {
+        qr   = Math.max(8, qr * 0.95);
+        prod = Math.max(MIN, prod * 0.95);
+        peso = Math.max(3, peso * 0.95);
+        qrEl.dataset.size = qr * U;
+        qrEl.style.width = qrEl.style.height = px(qr);
+        prodEl.style.fontSize = px(prod);
+        pesoEl.style.fontSize = px(peso);
+        if (ultimoQr) aplicarQr();
+      }
     }
 
     /**
@@ -148,9 +233,16 @@
      * puntos por cuadro para que la impresora no deforme los cuadros.
      */
     window.setQr = function (svg) {
+      if (!svg) return;
+      ultimoQr = svg;
+      aplicarQr();
+      ajustarEtiqueta();
+    };
+
+    function aplicarQr() {
       const el = document.getElementById('qrSvg');
-      if (!el || !svg) return;
-      el.innerHTML = svg;
+      if (!el || !ultimoQr) return;
+      el.innerHTML = ultimoQr;
       const vb = el.querySelector('svg')?.viewBox?.baseVal;
       const cuadros = vb && vb.width ? vb.width : 0;
       if (!cuadros) return;
@@ -158,7 +250,7 @@
       const lado = Math.max(1, Math.floor(disponible / cuadros)) * cuadros;
       el.style.width  = lado + 'px';
       el.style.height = lado + 'px';
-    };
+    }
   </script>
 </body>
 </html>
